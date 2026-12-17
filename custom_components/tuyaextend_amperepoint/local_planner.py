@@ -11,6 +11,8 @@ from .planner import AmperePointPlanner
 from .planner_model import PlannerConfigError, next_window_start, normalize_windows
 
 MODES = ["charge_now", "charge_energy", "charge_schedule"]
+# Offered only while a car battery entity is set in the extras.
+SOC_MODE = "charge_soc"
 
 
 class AmperePointLocalPlanner(AmperePointPlanner):
@@ -24,7 +26,7 @@ class AmperePointLocalPlanner(AmperePointPlanner):
         stored = await self._store.async_load() or {}
         local = stored.get("local_control", {})
         mode = local.get("mode")
-        self._local_mode = mode if mode in MODES else "charge_now"
+        self._local_mode = mode if mode in self.modes else "charge_now"
         try:
             self.target_energy_kwh = self._energy_target(local.get("target_kwh", 10))
         except (TypeError, ValueError, PlannerConfigError):
@@ -45,16 +47,26 @@ class AmperePointLocalPlanner(AmperePointPlanner):
         await self._async_save()
 
     @property
+    def modes(self):
+        """Modes the charging-mode selector offers for this entry."""
+        return [*MODES, SOC_MODE] if self._car_soc_configured() else list(MODES)
+
+    @property
     def charging_mode(self):
         if self.override and self.override.get("mode") == "energy":
             return "charge_energy"
+        if self.override and self.override.get("mode") == "soc":
+            return SOC_MODE
         if self.config.get("enabled"):
             return "charge_schedule"
+        if self._local_mode not in self.modes:
+            return "charge_now"
         return self._local_mode
 
     def snapshot(self):
         result = {**super().snapshot(), "control_source": "home_assistant_lan",
-                "charging_mode": self.charging_mode, "target_energy_kwh": self.target_energy_kwh}
+                "charging_mode": self.charging_mode, "target_energy_kwh": self.target_energy_kwh,
+                "modes": self.modes}
         if not self.config.get("enabled"):
             result["next_action"] = None
             if not self.override:
@@ -64,12 +76,13 @@ class AmperePointLocalPlanner(AmperePointPlanner):
     async def async_set_mode(self, mode):
         async with self._lock:
             pass  # Finish any in-flight evaluation before replacing its intent.
-        if mode not in MODES:
+        if mode not in self.modes:
             raise PlannerConfigError("Unsupported local charging mode")
         self._local_mode = mode
         self.config["enabled"] = mode == "charge_schedule"
-        # Selecting energy mode prepares the target; Start begins a new budget.
-        self.override = {"mode": "pause", "until": None, "reason": "energy_ready"} if mode == "charge_energy" else None
+        # Selecting a goal mode prepares the target; Start begins charging to it.
+        ready = {"charge_energy": "energy_ready", SOC_MODE: "soc_ready"}.get(mode)
+        self.override = {"mode": "pause", "until": None, "reason": ready} if ready else None
         self.managed_charging = False
         self.pending = None
         self.retry_after = None
@@ -103,6 +116,8 @@ class AmperePointLocalPlanner(AmperePointPlanner):
             await self.async_set_override("pause")
         elif self.charging_mode == "charge_energy":
             await self.async_set_override("energy", energy_kwh=self.target_energy_kwh)
+        elif self.charging_mode == SOC_MODE:
+            await self.async_set_override("soc", soc_pct=self.target_soc_pct)
         elif self.config.get("enabled"):
             await self.async_set_override("charge", duration_minutes=60)
         else:
@@ -150,6 +165,9 @@ class AmperePointLocalPlanner(AmperePointPlanner):
             self.target_energy_kwh = kwargs["energy_kwh"]
             self._local_mode = "charge_energy"
         await super().async_set_override(mode, **kwargs)
+        if mode == "soc":
+            self._local_mode = SOC_MODE
+            await self._async_save()
 
     def _vehicle_is_confirmed_disconnected(self):
         # Native DP140 is permission: leaving it on outside a window would allow

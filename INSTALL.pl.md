@@ -214,6 +214,30 @@ jak okno pozwolenia — nadwyżka ładuje tylko w jego przedziałach, a limit pr
 przedziału ogranicza żądanie — więc nie ma dwóch konkurujących właścicieli
 harmonogramu.
 
+## 7. Funkcje dodatkowe
+
+Od `0.6.7` w **Konfiguruj** jest pozycja **Funkcje dodatkowe**. Wszystko w niej
+jest domyślnie wyłączone, a panel zmienia się dopiero po ustawieniu danej funkcji.
+Encje z innych integracji (samochód, licznik domu) wskazujesz z listy.
+
+- **Poziom baterii samochodu (%)** — encja z integracji samochodu. Panel pokazuje
+  „Bateria auta”, a sterowanie zyskuje ładowanie do zadanego procentu (PRIME LAN:
+  tryb „Do zadanego % baterii”, planer: „Ładuj do % baterii”). Ładowanie kończy
+  się, gdy samochód poda co najmniej cel. Im rzadziej integracja samochodu się
+  odświeża, tym bardziej ładowanie może przekroczyć cel.
+- **Obciążenie domu – faza L1/L2/L3** i **Zabezpieczenie przedlicznikowe (A)** —
+  czujniki faz z licznika domu (A, W albo kW). Z zabezpieczeniem panel pokazuje
+  pasek obciążenia każdej fazy.
+- **Moc obwodu wallboxa z osobnego licznika** — pobór obwodu wallboxa, także
+  w czuwaniu (sam PRIME w spoczynku podaje 0,0 A).
+- **Historia sesji ładowania** — przycisk **Historia** w panelu otwiera osobną
+  stronę z sesjami i sumami miesięcznymi. Zapis zaczyna się od włączenia i działa
+  tylko wtedy, gdy Home Assistant jest uruchomiony. Czujnika **Historia ładowania**
+  nie dodawaj do panelu Energia.
+
+Wyłączenie funkcji usuwa jej encje. Zapisana historia zostaje na wypadek
+ponownego włączenia.
+
 ## Problemy i bezpieczeństwo
 
 - **Brak PRIME w Cloud:** użyj ścieżki LAN; nie oczekuj pełnej telemetrii PRIME z chmury.

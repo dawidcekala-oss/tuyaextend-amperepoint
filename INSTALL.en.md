@@ -184,6 +184,30 @@ window whose current limit caps the request. Session and daily solar energy are 
 share of **Charging energy**, so they record no statistics and are not offered to
 HA Energy.
 
+## 7. Extra features
+
+From `0.6.7` **Configure** has an **Extra features** item. Everything in it is off
+by default, and the panel changes only once a feature is set. Entities of other
+integrations (car, house meter) are picked from a list.
+
+- **Car battery level (%)** — an entity of your car integration. The panel shows
+  “Car battery”, and the controls gain charging to a battery level (PRIME LAN: the
+  “Charge to battery level” mode, planner: “Charge to battery %”). Charging stops
+  once the car reports at least the target. The less often the car integration
+  refreshes, the further charging can overshoot the target.
+- **House load – phase L1/L2/L3** and **Main fuse (A)** — phase sensors of
+  the house meter (A, W or kW). With the fuse rating the panel shows a load bar
+  for each phase.
+- **Wallbox circuit power from a separate meter** — the draw of the wallbox
+  circuit, standby included (PRIME itself reports 0.0 A when idle).
+- **Charging session history** — the panel's **History** button opens a separate
+  page with sessions and monthly totals. Recording starts when you enable it and
+  works only while Home Assistant runs. Do not add the **Charging history** sensor
+  to the Energy dashboard.
+
+Switching a feature off removes its entities. Recorded history is kept in case
+you enable it again.
+
 ## Troubleshooting and security
 
 - **PRIME missing in Cloud:** use LAN; do not expect full PRIME telemetry from cloud.

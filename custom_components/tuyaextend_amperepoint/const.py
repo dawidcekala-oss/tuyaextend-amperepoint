@@ -6,7 +6,7 @@ from homeassistant.const import Platform
 
 DOMAIN = "tuyaextend_amperepoint"
 NAME = "AmperePoint"
-VERSION = "0.6.6"
+VERSION = "0.6.7"
 
 PLATFORMS = [
     Platform.SENSOR,
@@ -116,6 +116,21 @@ DEFAULT_PV_MAX_IMPORT_W = 0
 DEFAULT_PV_BATTERY_MIN_SOC = 100
 DEFAULT_GRID_IMPORT_POSITIVE = True
 DEFAULT_BATTERY_CHARGE_POSITIVE = True
+
+# Optional extras, all off until set in the options ("Extra features"). They
+# live in entry.data so the main options form, which replaces the options,
+# cannot drop them.
+CONF_EXTRA_CAR_SOC = "extra_car_soc"
+CONF_EXTRA_HOUSE_L1 = "extra_house_l1"
+CONF_EXTRA_HOUSE_L2 = "extra_house_l2"
+CONF_EXTRA_HOUSE_L3 = "extra_house_l3"
+CONF_EXTRA_MAIN_FUSE = "extra_main_fuse_a"
+CONF_EXTRA_CIRCUIT_POWER = "extra_circuit_power"
+CONF_EXTRA_HISTORY = "extra_history"
+
+EXTRA_HOUSE_KEYS = (CONF_EXTRA_HOUSE_L1, CONF_EXTRA_HOUSE_L2, CONF_EXTRA_HOUSE_L3)
+EXTRA_ENTITY_KEYS = (CONF_EXTRA_CAR_SOC, *EXTRA_HOUSE_KEYS, CONF_EXTRA_CIRCUIT_POWER)
+EXTRA_KEYS = (*EXTRA_ENTITY_KEYS, CONF_EXTRA_MAIN_FUSE, CONF_EXTRA_HISTORY)
 
 FRONTEND_URL = "/tuyaextend_amperepoint/frontend"
 FRONTEND_MODULE = f"{FRONTEND_URL}/amperepoint-q22-card.js?v={VERSION}"

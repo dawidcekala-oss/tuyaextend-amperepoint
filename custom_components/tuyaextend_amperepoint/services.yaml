@@ -28,7 +28,10 @@ set_planner:
 
 set_planner_override:
   name: Set planner override
-  description: Charge now, add a specific amount of energy, pause, or return to the weekly plan.
+  description: >-
+    Charge now, add a specific amount of energy, charge the car to a battery
+    level (soc, needs a car battery entity in the extra features), pause, or
+    return to the weekly plan.
   fields:
     config_entry_id:
       required: true
@@ -41,6 +44,7 @@ set_planner_override:
           options:
             - charge
             - energy
+            - soc
             - pause
             - clear
     duration_minutes:
@@ -63,3 +67,10 @@ set_planner_override:
           max: 32
           step: 1
           unit_of_measurement: A
+    soc_pct:
+      selector:
+        number:
+          min: 10
+          max: 100
+          step: 1
+          unit_of_measurement: "%"

@@ -28,6 +28,10 @@ from .const import (
     CONF_COMPLETE_IDLE_MINUTES,
     CONF_COMPLETE_POWER_THRESHOLD,
     CONF_CURRENCY,
+    CONF_EXTRA_CAR_SOC,
+    CONF_EXTRA_CIRCUIT_POWER,
+    CONF_EXTRA_HISTORY,
+    CONF_EXTRA_MAIN_FUSE,
     CONF_MODEL,
     CONF_SESSION_ENERGY_MODE,
     CONF_SOURCE_CHARGE_SWITCH,
@@ -82,6 +86,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_TARIFF_VALUE,
     DOMAIN,
+    EXTRA_HOUSE_KEYS,
     SESSION_ENERGY_MODE_AUTO,
     SESSION_ENERGY_MODE_POWER_INTEGRATION,
     SESSION_ENERGY_MODE_SESSION_ENTITY,
@@ -108,6 +113,7 @@ from .prime_diagnostics import readable_rows
 from .energy import ChargingEnergy, EnergySample, PowerSample
 from .power_observer import PowerReportObserver
 from .energy_store import EnergyStore, EnergySaveError
+from .history import SessionHistory
 from .surplus import (
     MODE_OFF,
     STATE_CHARGING_PV,
@@ -216,6 +222,12 @@ class AmperePointCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._session_pv_energy_kwh = 0.0
         self._daily_pv_energy_kwh = 0.0
         self._daily_pv_day: str | None = None
+        # Session history exists only while the extra feature is switched on.
+        self.history: SessionHistory | None = (
+            SessionHistory(hass, config_entry.entry_id)
+            if self._config(CONF_EXTRA_HISTORY, False)
+            else None
+        )
 
     @callback
     def _handle_native_update(self, *_: Any) -> None:
@@ -231,6 +243,8 @@ class AmperePointCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.model = get_model(model_key)
 
     async def async_load_state(self) -> None:
+        if getattr(self, "history", None) is not None:
+            await self.history.async_load()
         data = await self._store.async_load()
         if not isinstance(data, dict):
             return
@@ -263,6 +277,11 @@ class AmperePointCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._power_observer.close()
         async with self._refresh_lock:
             pass
+        if getattr(self, "history", None) is not None:
+            try:
+                await self.history.async_save(force=True)
+            except OSError as err:
+                _LOGGER.warning("Cannot save the charging history: %s", err)
 
     async def _async_collect_data(self) -> dict[str, Any]:
         observer = getattr(self, "_power_observer", None)
@@ -433,6 +452,19 @@ class AmperePointCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         surplus_data = self._surplus_data(
             now, source_power_kw, connected, target_active
         )
+        extras_data = self._extras_data()
+        await self._async_track_history(
+            connected=connected,
+            charging_energy=charging_energy,
+            tariff=tariff_value,
+            currency=currency,
+            pv_kwh=surplus_data.get("session_pv_energy_kwh"),
+            soc=extras_data.get("car_soc_pct"),
+        )
+        history = getattr(self, "history", None)
+        extras_data["history_month_kwh"] = (
+            history.month_kwh(dt_util.now()) if history is not None else None
+        )
 
         self._last_update = now
         self._was_charging = is_charging
@@ -559,7 +591,60 @@ class AmperePointCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.native_source.available if self.native_source else True
             ),
             **surplus_data,
+            **extras_data,
         }
+
+    def _extras_data(self) -> dict[str, Any]:
+        """Readings of the optional extras that the integration itself uses.
+
+        The house phases and the circuit meter are only displayed, so the
+        dashboard reads those entities directly; only their ids travel here.
+        """
+        soc = self._numeric_entity(CONF_EXTRA_CAR_SOC, "plain")
+        if soc is not None and not 0 <= soc <= 100:
+            soc = None
+        updated = self._entity_updated_at(CONF_EXTRA_CAR_SOC) if soc is not None else None
+        return {
+            "car_soc_pct": round(soc, 1) if soc is not None else None,
+            "car_soc_updated_at": updated.isoformat() if updated else None,
+            "extras": self.extras_config(),
+        }
+
+    def extras_config(self) -> dict[str, Any]:
+        """Which extras are switched on, for the dashboard."""
+        fuse = _as_float(self._config(CONF_EXTRA_MAIN_FUSE))
+        return {
+            "car_soc": self._config(CONF_EXTRA_CAR_SOC) or None,
+            "house_phases": [self._config(key) or None for key in EXTRA_HOUSE_KEYS],
+            "main_fuse_a": fuse if fuse and fuse > 0 else None,
+            "circuit_power": self._config(CONF_EXTRA_CIRCUIT_POWER) or None,
+            "history": getattr(self, "history", None) is not None,
+        }
+
+    @property
+    def car_soc_configured(self) -> bool:
+        """Whether a car battery level entity is set in the extras."""
+        return bool(self._config(CONF_EXTRA_CAR_SOC))
+
+    async def _async_track_history(self, **reading: Any) -> None:
+        history = getattr(self, "history", None)
+        if history is None:
+            return
+        now = dt_util.now()
+        history.update(now, **{
+            "connected": reading["connected"],
+            "meter_kwh": reading["charging_energy"],
+            "tariff": reading["tariff"],
+            "currency": reading["currency"],
+            "pv_kwh": reading["pv_kwh"],
+            "soc": reading["soc"],
+        })
+        try:
+            await history.async_save(now)
+        except OSError as err:
+            # The history is a convenience: a failed write must not stop the
+            # charger's readings. The next save retries with all changes.
+            _LOGGER.warning("Cannot save the charging history: %s", err)
 
     def _energy_power_sample(self, prime_telemetry: dict | None, now: float) -> PowerSample | None:
         """A power value with evidence of a report, not a coordinator poll."""

@@ -1,4 +1,4 @@
-const AP_Q22_DASHBOARD_VERSION = "0.6.6";
+const AP_Q22_DASHBOARD_VERSION = "0.6.7";
 const AP_Q22_INTEGRATION_DOMAIN = "tuyaextend_amperepoint";
 const AP_Q22_HACS_PATH = "/hacs/repository?owner=amperepoint&repository=tuyaextend-amperepoint&category=integration";
 
@@ -179,6 +179,44 @@ const AP_Q22_I18N = {
     dashboardUpdateUnknown: "update status unavailable",
     temperature: "Temperature",
     voltage: "Voltage",
+    modeChargeSoc: "Charge to battery level",
+    targetSoc: "Battery target",
+    carBattery: "Car battery",
+    carBatteryNoReading: "no reading",
+    carBatteryAge: "reading {age} old",
+    socHint: "Stops when the car's integration reports the target. How exact that is depends on how often it refreshes.",
+    houseTitle: "House phases",
+    houseSubtitle: "Load from the house meter",
+    houseOfFuse: "{pct}% of {fuse} A",
+    circuitPower: "Wallbox circuit",
+    history: "History",
+    historyTitle: "Charging history",
+    historyBack: "Back",
+    historyThisMonth: "This month",
+    historyWithOpen: "including the session in progress",
+    historyMonths: "Monthly totals",
+    historySessions: "Recent sessions",
+    historyMonth: "Month",
+    historyCount: "Sessions",
+    historyEnergy: "Energy",
+    historyCost: "Cost",
+    historySolar: "Solar",
+    historyStart: "Start",
+    historyDuration: "Plugged in",
+    historyBattery: "Battery",
+    historyEmpty: "No sessions recorded yet. A session is saved when the vehicle is unplugged.",
+    historyOpen: "Session in progress since {start}: {kwh} kWh so far",
+    historySince: "Recorded by Home Assistant since {date}. Sessions while Home Assistant was off are missing.",
+    historyPartial: "* Home Assistant did not see the start or the end of this session.",
+    plannerChargeSoc: "Charge to battery %",
+    plannerOverrideSoc: "Charging to {target}% battery",
+    plannerSocNow: "now {soc}%",
+    plannerSocReady: "Ready to charge to a battery level",
+    plannerSocReadyDetail: "Set the battery target and press Start in the controls.",
+    plannerSocReadyNext: "Charging to the battery target when you press Start",
+    plannerSocReached: "Battery target reached",
+    plannerSocNoData: "waiting for the car battery reading",
+    plannerStopSoc: "Stop at {value}% battery",
   },
   pl: {
     active: "aktywna",
@@ -356,6 +394,44 @@ const AP_Q22_I18N = {
     dashboardUpdateUnknown: "stan aktualizacji niedostępny",
     temperature: "Temperatura",
     voltage: "Napięcie",
+    modeChargeSoc: "Do zadanego % baterii",
+    targetSoc: "Cel baterii",
+    carBattery: "Bateria auta",
+    carBatteryNoReading: "brak odczytu",
+    carBatteryAge: "odczyt sprzed {age}",
+    socHint: "Ładowanie zatrzyma się, gdy integracja auta pokaże cel. Dokładność zależy od tego, jak często się odświeża.",
+    houseTitle: "Fazy w domu",
+    houseSubtitle: "Obciążenie z licznika domu",
+    houseOfFuse: "{pct}% z {fuse} A",
+    circuitPower: "Obwód wallboxa",
+    history: "Historia",
+    historyTitle: "Historia ładowania",
+    historyBack: "Wróć",
+    historyThisMonth: "W tym miesiącu",
+    historyWithOpen: "z trwającą sesją",
+    historyMonths: "Sumy miesięczne",
+    historySessions: "Ostatnie sesje",
+    historyMonth: "Miesiąc",
+    historyCount: "Sesje",
+    historyEnergy: "Energia",
+    historyCost: "Koszt",
+    historySolar: "Ze słońca",
+    historyStart: "Początek",
+    historyDuration: "Podłączone",
+    historyBattery: "Bateria",
+    historyEmpty: "Brak zapisanych sesji. Sesja zapisuje się po odłączeniu samochodu.",
+    historyOpen: "Trwa sesja od {start}: dotąd {kwh} kWh",
+    historySince: "Zapis Home Assistant od {date}. Nie ma tu sesji z czasu, gdy Home Assistant był wyłączony.",
+    historyPartial: "* Home Assistant nie widział początku albo końca tej sesji.",
+    plannerChargeSoc: "Ładuj do % baterii",
+    plannerOverrideSoc: "Ładowanie do {target}% baterii",
+    plannerSocNow: "teraz {soc}%",
+    plannerSocReady: "Gotowe do ładowania do % baterii",
+    plannerSocReadyDetail: "Ustaw cel baterii i naciśnij Start w sekcji sterowania.",
+    plannerSocReadyNext: "Ładowanie do celu baterii po naciśnięciu Start",
+    plannerSocReached: "Cel baterii osiągnięty",
+    plannerSocNoData: "czekam na odczyt baterii auta",
+    plannerStopSoc: "Stop przy {value}% baterii",
   },
   de: {
     active: "aktiv",
@@ -859,6 +935,8 @@ class AmperePointQ22Card extends HTMLElement {
     );
     const updateEntity = this.hacsUpdateEntity();
     if (updateEntity?.entity_id) entityIds.add(updateEntity.entity_id);
+    // Entities of other integrations chosen in the extras.
+    for (const entityId of this.extrasEntityIds()) entityIds.add(entityId);
     const states = [...entityIds]
       .sort()
       .map((entityId) => {
@@ -952,6 +1030,8 @@ class AmperePointQ22Card extends HTMLElement {
       power_l1: "l1Power",
       power_l2: "l2Power",
       power_l3: "l3Power",
+      target_soc: "targetSoc",
+      charging_history: "history",
     };
     const detected = {};
     for (const [entityId, meta] of Object.entries(this._hass?.entities || {})) {
@@ -1020,6 +1100,8 @@ class AmperePointQ22Card extends HTMLElement {
     this._plannerUndo = null;
     this._plannerActionPending = null;
     this._plannerEnergyValue = null;
+    this._plannerSocValue = null;
+    this._page = "main";
   }
 
   selectDevice(deviceId) {
@@ -1079,6 +1161,9 @@ class AmperePointQ22Card extends HTMLElement {
       l3Voltage: { domains: ["sensor"], any: ["voltage_l3", "voltage l3", "napiecie_l3", "phase c voltage", "faza c napiecie"], not: [] },
       l3Current: { domains: ["sensor"], any: ["current_l3", "current l3", "prad_l3", "phase c current", "faza c prad"], not: [] },
       l3Power: { domains: ["sensor"], any: ["power_l3", "power l3", "moc_l3", "phase c power", "faza c moc"], not: [] },
+      // Extras exist only through the integration's registry: no name search.
+      targetSoc: { domains: ["number"], any: [], not: [] },
+      history: { domains: ["sensor"], any: [], not: [] },
     };
     const detected = {};
     for (const [key, spec] of Object.entries(specs)) {
@@ -1743,6 +1828,7 @@ class AmperePointQ22Card extends HTMLElement {
       charging_pv_grid: "pvChargingMixed",
       target_needs_grid: "pvTargetNeedsGrid",
       surplus_no_data: "pvNoData",
+      soc_no_data: "plannerSocNoData",
     }[value];
     return this.t(key || "plannerIdle");
   }
@@ -1799,6 +1885,18 @@ class AmperePointQ22Card extends HTMLElement {
     const override = attributes.override;
     if (override?.reason === "energy_ready") {
       return {label: this.t("plannerEffectiveNext"), text: this.lang() === "pl" ? "Doładowanie po naciśnięciu Start" : "Energy charging when you press Start"};
+    }
+    if (override?.reason === "soc_ready") {
+      return { label: this.t("plannerEffectiveNext"), text: this.t("plannerSocReadyNext") };
+    }
+    if (override?.mode === "soc") {
+      return {
+        label: this.t("plannerEffectiveNext"),
+        text: this.tt("plannerStopSoc", { value: override.target_soc }),
+        detail: override.last_soc !== undefined && override.last_soc !== null
+          ? this.tt("plannerSocNow", { soc: Math.round(override.last_soc) })
+          : "",
+      };
     }
     if (override?.mode === "charge") {
       return {
@@ -1875,6 +1973,14 @@ class AmperePointQ22Card extends HTMLElement {
     } else if (override.mode === "energy") {
       title = this.tt("plannerOverrideEnergy", { target: override.target_kwh });
       detail = this.tt("plannerDelivered", { value: Number(override.delivered_kwh || 0).toFixed(2) });
+    } else if (override.mode === "soc") {
+      title = this.tt("plannerOverrideSoc", { target: override.target_soc });
+      detail = override.last_soc !== undefined && override.last_soc !== null
+        ? this.tt("plannerSocNow", { soc: Math.round(override.last_soc) })
+        : "";
+      if (attributes.car_soc_pct === null || attributes.car_soc_pct === undefined) {
+        detail = [detail, this.t("plannerSocNoData")].filter(Boolean).join(" · ");
+      }
     } else if (override.mode === "pause") {
       detail = override.until
         ? `${this.t("plannerOverridePauseUntil")} ${this.formatPlannerDate(override.until)}`
@@ -1882,6 +1988,14 @@ class AmperePointQ22Card extends HTMLElement {
       if (override.reason === "energy_ready") {
         title = this.lang() === "pl" ? "Gotowe do doładowania" : "Ready for energy charging";
         detail = this.lang() === "pl" ? "Ustaw cel kWh i naciśnij Start w sekcji sterowania." : "Set the kWh target and press Start in the controls.";
+      } else if (override.reason === "soc_ready") {
+        title = this.t("plannerSocReady");
+        detail = this.t("plannerSocReadyDetail");
+      } else if (override.reason === "soc_target_reached") {
+        title = this.t("plannerSocReached");
+        if (override.soc !== undefined && override.soc !== null) {
+          detail = `${Math.round(override.soc)}% ≥ ${override.target_soc}%`;
+        }
       } else if (override.reason === "energy_target_reached") {
         title = this.lang() === "pl" ? "Cel energii osiągnięty" : "Energy target reached";
       } else if (override.reason === "energy_meter_unavailable") {
@@ -1900,7 +2014,7 @@ class AmperePointQ22Card extends HTMLElement {
     const validation = this._plannerValidation || this.validatePlannerDraft(draft, minCurrent, maxCurrent);
     const effectiveNext = this.plannerEffectiveNext(attributes);
     const override = attributes.override;
-    const overrideMode = override?.reason === "energy_ready" ? null : override?.mode || null;
+    const overrideMode = ["energy_ready", "soc_ready"].includes(override?.reason) ? null : override?.mode || null;
     const commandDetail = this.plannerCommandDetail(attributes);
     if (this._plannerEditorOpen === undefined) {
       const width = this.getBoundingClientRect().width;
@@ -1965,6 +2079,11 @@ class AmperePointQ22Card extends HTMLElement {
             <button class="${overrideMode === "charge" && Number(override.duration_minutes) === 30 ? "active" : ""}" data-render-key="planner-charge-30" type="button" data-planner-override="charge" data-duration="30" aria-pressed="${overrideMode === "charge" && Number(override.duration_minutes) === 30}">${this._plannerActionPending === "charge" ? this.icon("mdi:loading") : ""}${this.t("plannerCharge30")}</button>
             <button class="${overrideMode === "charge" && Number(override.duration_minutes) === 60 ? "active" : ""}" data-render-key="planner-charge-60" type="button" data-planner-override="charge" data-duration="60" aria-pressed="${overrideMode === "charge" && Number(override.duration_minutes) === 60}">${this._plannerActionPending === "charge" ? this.icon("mdi:loading") : ""}${this.t("plannerCharge60")}</button>
             <div class="planner-energy"><input class="planner-energy-value" data-render-key="planner-energy" type="number" min="0.1" max="200" step="0.1" value="${this.escape(this._plannerEnergyValue || override?.target_kwh || 10)}" aria-label="${this.t("plannerEnergyPlaceholder")}" /><b>kWh</b><button class="${overrideMode === "energy" ? "active" : ""}" data-render-key="planner-energy-submit" type="button" data-planner-override="energy" aria-pressed="${overrideMode === "energy"}">${this._plannerActionPending === "energy" ? this.icon("mdi:loading") : ""}${this.t("plannerAddEnergy")}</button></div>
+            ${
+              attributes.car_soc_configured
+                ? `<div class="planner-energy planner-soc"><input class="planner-soc-value" data-render-key="planner-soc" type="number" min="10" max="100" step="1" value="${this.escape(this._plannerSocValue || override?.target_soc || attributes.target_soc_pct || 80)}" aria-label="${this.t("targetSoc")}" /><b>%</b><button class="${overrideMode === "soc" ? "active" : ""}" data-render-key="planner-soc-submit" type="button" data-planner-override="soc" aria-pressed="${overrideMode === "soc"}">${this._plannerActionPending === "soc" ? this.icon("mdi:loading") : ""}${this.t("plannerChargeSoc")}</button></div>`
+                : ""
+            }
             <button class="${overrideMode === "pause" ? "active" : ""}" data-render-key="planner-pause" type="button" data-planner-override="pause" aria-pressed="${overrideMode === "pause"}">${this._plannerActionPending === "pause" ? this.icon("mdi:loading") : ""}${this.t("plannerPause")}</button>
             <button data-render-key="planner-clear" type="button" data-planner-override="clear" ${override ? "" : "disabled"}>${this._plannerActionPending === "clear" ? this.icon("mdi:loading") : ""}${this.t("plannerClear")}</button>
           </div>
@@ -1981,6 +2100,7 @@ class AmperePointQ22Card extends HTMLElement {
 
   chargingModeKind(value) {
     const normalized = this.normalize(value);
+    if (normalized === "charge soc") return "soc";
     if (["charge energy", "fixed charge", "fixed_charge"].includes(normalized)) return "energy";
     if (["charge schedule", "scheduled charge", "scheduled_charge"].includes(normalized)) return "schedule";
     return "now";
@@ -1988,6 +2108,7 @@ class AmperePointQ22Card extends HTMLElement {
 
   chargingModeLabel(value) {
     const kind = this.chargingModeKind(value);
+    if (kind === "soc") return this.t("modeChargeSoc");
     if (kind === "energy") return this.t("modeChargeEnergy");
     if (kind === "schedule") return this.t("modeChargeSchedule");
     return this.t("modeChargeNow");
@@ -1995,6 +2116,227 @@ class AmperePointQ22Card extends HTMLElement {
 
   icon(name) {
     return `<ha-icon icon="${name}"></ha-icon>`;
+  }
+
+  extras() {
+    const raw = this.config?.entities?.rawDp;
+    const extras = raw ? this._hass?.states?.[raw]?.attributes?.extras : null;
+    return extras && typeof extras === "object" ? extras : {};
+  }
+
+  extrasEntityIds() {
+    const extras = this.extras();
+    const phases = Array.isArray(extras.house_phases) ? extras.house_phases : [];
+    return [extras.car_soc, ...phases, extras.circuit_power].filter(
+      (entityId) => typeof entityId === "string" && entityId.includes(".")
+    );
+  }
+
+  externalNumber(entityId) {
+    const state = this.stateObj(entityId);
+    if (!state || this.isMissingValue(state.state)) return null;
+    const value = Number(String(state.state).replace(",", "."));
+    return Number.isFinite(value) ? value : null;
+  }
+
+  ageText(timestamp) {
+    const time = new Date(timestamp).getTime();
+    if (!Number.isFinite(time)) return null;
+    const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
+  }
+
+  carBattery() {
+    const entityId = this.extras().car_soc;
+    if (!entityId) return null;
+    const value = this.externalNumber(entityId);
+    const state = this.stateObj(entityId);
+    return {
+      entityId,
+      value: value !== null && value >= 0 && value <= 100 ? value : null,
+      updated: state?.last_updated || state?.last_changed || null,
+    };
+  }
+
+  carBatteryChip(battery) {
+    if (!battery) return "";
+    const icon = battery.value === null ? "mdi:battery-unknown" : `mdi:battery-${Math.min(100, Math.max(10, Math.round(battery.value / 10) * 10))}`.replace("battery-100", "battery");
+    const age = battery.updated ? this.ageText(battery.updated) : null;
+    // The reading comes from another integration: the tooltip names it.
+    const title = [this.t("carBattery"), battery.entityId, age ? this.tt("carBatteryAge", { age }) : ""].filter(Boolean).join(" · ");
+    return `<span class="car-battery" title="${this.escape(title)}">${this.icon(icon)} ${this.t("carBattery")}: <b>${battery.value === null ? this.t("carBatteryNoReading") : `${Math.round(battery.value)}%`}</b></span>`;
+  }
+
+  housePhaseRows() {
+    const extras = this.extras();
+    const ids = Array.isArray(extras.house_phases) ? extras.house_phases : [];
+    const fuse = Number(extras.main_fuse_a) > 0 ? Number(extras.main_fuse_a) : null;
+    return ids
+      .map((entityId, index) => ({ entityId, label: `L${index + 1}` }))
+      .filter((row) => row.entityId)
+      .map(({ entityId, label }) => {
+        const value = this.externalNumber(entityId);
+        const unit = String(this.stateObj(entityId)?.attributes?.unit_of_measurement || "");
+        // Amperes for the bar; a power reading counts at 230 V per phase.
+        const amperes = value === null ? null
+          : unit === "A" ? value
+          : unit === "mA" ? value / 1000
+          : unit === "W" ? value / 230
+          : unit === "kW" ? (value * 1000) / 230
+          : null;
+        const pct = fuse && amperes !== null ? Math.max(0, Math.min(100, (Math.abs(amperes) / fuse) * 100)) : null;
+        let display = null;
+        if (value !== null) {
+          if (unit === "W" && Math.abs(value) >= 1000) display = `${(value / 1000).toFixed(2)} kW`;
+          else if (unit === "W") display = `${Math.round(value)} W`;
+          else if (unit === "kW") display = `${value.toFixed(2)} kW`;
+          else display = `${value.toFixed(1)}${unit ? ` ${this.escape(unit)}` : ""}`;
+        }
+        return { entityId, label, display, pct, fuse };
+      });
+  }
+
+  housePanel() {
+    const rows = this.housePhaseRows();
+    if (!rows.length) return "";
+    return `
+      <div class="panel phases-panel house-panel">
+        <div class="panel-head">
+          <div>
+            <span>${this.t("houseSubtitle")}</span>
+            <strong>${this.t("houseTitle")}</strong>
+          </div>
+          ${rows[0].fuse ? `<em>${rows[0].fuse} A</em>` : ""}
+        </div>
+        ${rows
+          .map(
+            (row) => `
+          <div class="phase house-phase ${row.pct !== null && row.pct >= 90 ? "high" : ""}" title="${this.escape(row.entityId)}">
+            <div class="phase-head">
+              <div>
+                <strong>${row.label}</strong>
+                <span>${row.pct !== null ? this.tt("houseOfFuse", { pct: Math.round(row.pct), fuse: row.fuse }) : ""}</span>
+              </div>
+              <b>${row.display ?? "—"}</b>
+            </div>
+            ${row.pct !== null ? `<div class="bar"><i style="width:${Math.max(2, row.pct)}%"></i></div>` : ""}
+          </div>`
+          )
+          .join("")}
+      </div>
+    `;
+  }
+
+  circuitMetric() {
+    const entityId = this.extras().circuit_power;
+    if (!entityId) return "";
+    const value = this.externalNumber(entityId);
+    const unit = String(this.stateObj(entityId)?.attributes?.unit_of_measurement || "W");
+    const watts = value === null ? null : unit === "kW" ? value * 1000 : value;
+    // Standby draw is a few watts: below 1 kW the reading stays in watts.
+    const shown = watts === null ? "—"
+      : Math.abs(watts) < 1000 ? `${Math.round(watts)}<span>W</span>`
+      : `${(watts / 1000).toFixed(2)}<span>kW</span>`;
+    return `
+      <div class="metric circuit-metric" title="${this.escape(entityId)}">
+        <div class="metric-icon">${this.icon("mdi:meter-electric-outline")}</div>
+        <div>
+          <div class="metric-label">${this.t("circuitPower")}</div>
+          <div class="metric-value">${shown}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  async setTargetSoc(value) {
+    const entityId = this.config.entities.targetSoc;
+    if (!this.hasEntity(entityId)) return;
+    await this._hass.callService("number", "set_value", { entity_id: entityId, value: Number(value) });
+  }
+
+  historyDate(value, options) {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return this.escape(value || "—");
+    return date.toLocaleString(this.locale(), options);
+  }
+
+  historyDuration(start, end) {
+    const minutes = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+    if (!Number.isFinite(minutes) || minutes < 0) return "—";
+    const hours = Math.floor(minutes / 60);
+    return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+  }
+
+  historyMoney(value, currency) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "—";
+    return `${number.toLocaleString(this.locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${this.escape(currency)}` : ""}`;
+  }
+
+  historyKwh(value, digits = 2) {
+    const number = Number(value);
+    return Number.isFinite(number)
+      ? number.toLocaleString(this.locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits })
+      : "—";
+  }
+
+  historyPage() {
+    const entityId = this.config.entities.history;
+    const attributes = this.stateObj(entityId)?.attributes || {};
+    const months = Array.isArray(attributes.months) ? attributes.months : [];
+    const sessions = Array.isArray(attributes.sessions) ? attributes.sessions : [];
+    const open = attributes.open_session;
+    const monthKwh = this.num(entityId, null);
+    const anyPv = months.some((month) => Number(month.pv_kwh) > 0);
+    const anySoc = sessions.some((session) => session.soc_start !== undefined && session.soc_end !== undefined);
+    const anyPartial = sessions.some((session) => session.partial);
+    const monthRows = months
+      .map((month) => {
+        const [year, number] = String(month.month || "").split("-").map(Number);
+        const label = Number.isFinite(year) && Number.isFinite(number)
+          ? new Date(year, number - 1, 1).toLocaleDateString(this.locale(), { month: "long", year: "numeric" })
+          : this.escape(month.month);
+        return `<tr><td>${label}</td><td>${Number(month.sessions) || 0}</td><td><strong>${this.historyKwh(month.kwh, 1)} kWh</strong></td><td>${this.historyMoney(month.cost, month.currency)}</td>${anyPv ? `<td>${this.historyKwh(month.pv_kwh, 1)} kWh</td>` : ""}</tr>`;
+      })
+      .join("");
+    const sessionRows = sessions
+      .map((session) => `<tr>
+          <td>${this.historyDate(session.start, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${session.partial ? " *" : ""}</td>
+          <td>${this.historyDuration(session.start, session.end)}</td>
+          <td><strong>${this.historyKwh(session.kwh)} kWh</strong></td>
+          <td>${this.historyMoney(session.cost, session.currency)}</td>
+          ${anySoc ? `<td>${session.soc_start !== undefined && session.soc_end !== undefined ? `${Math.round(session.soc_start)}% → ${Math.round(session.soc_end)}%` : "—"}</td>` : ""}
+        </tr>`)
+      .join("");
+    const since = attributes.recording_since
+      ? this.historyDate(attributes.recording_since, { day: "2-digit", month: "2-digit", year: "numeric" })
+      : null;
+    return `
+      <section class="history-page" data-render-key="history-page">
+        <div class="history-head">
+          <button class="history-back" data-render-key="history-back" type="button">${this.icon("mdi:arrow-left")} ${this.t("historyBack")}</button>
+          <div class="history-month">
+            <span>${this.t("historyThisMonth")}${open ? ` · ${this.t("historyWithOpen")}` : ""}</span>
+            <strong>${monthKwh === null ? "—" : this.historyKwh(monthKwh, 1)}<small>kWh</small></strong>
+          </div>
+        </div>
+        ${open ? `<div class="history-open-session">${this.icon("mdi:ev-plug-type2")}<span>${this.tt("historyOpen", { start: this.historyDate(open.start, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), kwh: this.historyKwh(open.kwh) })}</span></div>` : ""}
+        <div class="panel history-panel">
+          <div class="panel-head"><div><span>${this.t("historyTitle")}</span><strong>${this.t("historyMonths")}</strong></div></div>
+          ${monthRows
+            ? `<div class="table-wrap"><table class="history-table"><thead><tr><th>${this.t("historyMonth")}</th><th>${this.t("historyCount")}</th><th>${this.t("historyEnergy")}</th><th>${this.t("historyCost")}</th>${anyPv ? `<th>${this.t("historySolar")}</th>` : ""}</tr></thead><tbody>${monthRows}</tbody></table></div>`
+            : `<p class="history-empty">${this.t("historyEmpty")}</p>`}
+        </div>
+        ${sessionRows ? `<div class="panel history-panel">
+          <div class="panel-head"><div><span>${this.t("historyTitle")}</span><strong>${this.t("historySessions")}</strong></div></div>
+          <div class="table-wrap"><table class="history-table"><thead><tr><th>${this.t("historyStart")}</th><th>${this.t("historyDuration")}</th><th>${this.t("historyEnergy")}</th><th>${this.t("historyCost")}</th>${anySoc ? `<th>${this.t("historyBattery")}</th>` : ""}</tr></thead><tbody>${sessionRows}</tbody></table></div>
+          ${anyPartial ? `<p class="history-note">${this.t("historyPartial")}</p>` : ""}
+        </div>` : ""}
+        ${since ? `<p class="history-note">${this.tt("historySince", { date: since })}</p>` : ""}
+      </section>
+    `;
   }
 
   metric(labelKey, entity, unit, digits, icon, tone = "") {
@@ -2540,6 +2882,12 @@ class AmperePointQ22Card extends HTMLElement {
     const targetEnergyEntity = this.stateObj(e.targetEnergy);
     const hasTargetEnergy = this.hasEntity(e.targetEnergy);
     const showTargetEnergy = hasTargetEnergy && chargingModeKind === "energy";
+    const targetSocEntity = this.stateObj(e.targetSoc);
+    const showTargetSoc = this.hasEntity(e.targetSoc) && chargingModeKind === "soc";
+    const carBattery = this.carBattery();
+    const historyAvailable = this.hasEntity(e.history);
+    if (!historyAvailable) this._page = "main";
+    const showHistory = historyAvailable && this._page === "history";
     const scheduleStartEntity = e.scheduleStartTime || e.scheduleTime;
     const scheduleEndEntity = e.scheduleEndTime;
     const hasScheduleStart = this.hasEntity(scheduleStartEntity);
@@ -2567,6 +2915,7 @@ class AmperePointQ22Card extends HTMLElement {
       this.hasEntity(e.cp) ? `<span>${this.icon("mdi:ev-station")} ${cpText}</span>` : "",
       phases.length ? `<span>${this.icon("mdi:sine-wave")} ${phases.length} ${this.t("activePhases")}</span>` : "",
       this.hasEntity(e.temperature) ? `<span>${this.icon("mdi:thermometer")} ${this.fmt(this.state(e.temperature), "C", 0)}</span>` : "",
+      this.carBatteryChip(carBattery),
     ].join("");
 
     const powerCard = powerAvailable
@@ -2617,7 +2966,7 @@ class AmperePointQ22Card extends HTMLElement {
               `
               : ""
           }
-          <div class="control-fields ${showTargetEnergy ? "" : "single"}">
+          <div class="control-fields ${showTargetEnergy || showTargetSoc ? "" : "single"}">
             ${
               hasChargingMode
                 ? `<label><span>${this.t("chargingMode")}</span><select class="charging-mode" data-render-key="charging-mode" ${this._pendingChargingMode ? "disabled" : ""}>${chargingModes
@@ -2630,7 +2979,13 @@ class AmperePointQ22Card extends HTMLElement {
                 ? `<label><span>${this.t("targetEnergy")}</span><div class="number-field"><input class="target-energy" data-render-key="target-energy" type="number" min="${targetEnergyEntity?.attributes?.min ?? 0}" max="${targetEnergyEntity?.attributes?.max ?? 200}" step="${targetEnergyEntity?.attributes?.step ?? 1}" value="${this.escape(this.state(e.targetEnergy))}" /><b>kWh</b></div></label>`
                 : ""
             }
+            ${
+              showTargetSoc
+                ? `<label><span>${this.t("targetSoc")}</span><div class="number-field"><input class="target-soc" data-render-key="target-soc" type="number" min="${targetSocEntity?.attributes?.min ?? 10}" max="${targetSocEntity?.attributes?.max ?? 100}" step="1" value="${this.escape(Math.round(this.num(e.targetSoc, 80)))}" /><b>%</b></div></label>`
+                : ""
+            }
           </div>
+          ${showTargetSoc ? `<div class="soc-hint">${this.icon("mdi:car-battery")}<span>${this.carBatteryChip(carBattery)}<small>${this.t("socHint")}</small></span></div>` : ""}
           ${this._pendingChargingMode ? `<div class="mode-pending">${this.icon(nativeLocal ? "mdi:lan-connect" : "mdi:cloud-sync")} ${nativeLocal ? (this.lang() === "pl" ? "Zapisywanie trybu w HA…" : "Saving mode in HA…") : this.t("modePending")}</div>` : ""}
           ${
             showSchedule
@@ -2671,6 +3026,7 @@ class AmperePointQ22Card extends HTMLElement {
       this.metric("session", e.sessionEnergy, "kWh", 2, "mdi:battery-charging"),
       this.metric("daily", e.dailyEnergy, "kWh", 2, "mdi:calendar-today"),
       this.metric("meter", e.totalEnergy, "kWh", 1, "mdi:counter"),
+      this.circuitMetric(),
     ].join("");
 
     const phasePanel = phases.length
@@ -2711,7 +3067,7 @@ class AmperePointQ22Card extends HTMLElement {
       `
       : "";
 
-    const contentPanels = [phasePanel, statusPanel].filter(Boolean);
+    const contentPanels = [phasePanel, this.housePanel(), statusPanel].filter(Boolean);
     const pvCard = this.pvCard();
     const hasAnyData = powerCard || controlCard || plannerCard || pvCard || metrics || contentPanels.length || hasRaw;
     const versionInfo = this.dashboardVersionInfo();
@@ -2746,12 +3102,19 @@ class AmperePointQ22Card extends HTMLElement {
                       .join("")}</select></label>`
                   : ""
               }
+              ${
+                historyAvailable && !showHistory
+                  ? `<button class="history-toggle" data-render-key="history-toggle" type="button">${this.icon("mdi:history")} ${this.t("history")}</button>`
+                  : ""
+              }
               ${this.hasEntity(e.rawDp) ? `<small>${this.t("dp")}: ${this.escape(this.state(e.rawDp))}</small>` : ""}
             </div>
           </section>
 
           ${
-            hasAnyData
+            showHistory
+              ? this.historyPage()
+              : hasAnyData
               ? `
                 <section class="dashboard ${!powerCard || !controlCard ? "single" : ""}">
                   ${powerCard}
@@ -2783,8 +3146,8 @@ class AmperePointQ22Card extends HTMLElement {
               `
               : `<div class="empty-state">${this.icon("mdi:database-off")} ${this.t("noData")}</div>`
           }
-          ${localNotice}
-          ${this.energySetupGuide()}
+          ${showHistory ? "" : localNotice}
+          ${showHistory ? "" : this.energySetupGuide()}
           <footer class="card-footer">
             ${this.productIdFooter()}
             <a class="footer-link" data-render-key="settings-link" data-navigate href="${this.escape(settingsPath)}">
@@ -2834,6 +3197,18 @@ class AmperePointQ22Card extends HTMLElement {
     });
     this.querySelector(".target-energy")?.addEventListener("change", (event) => {
       this.setTargetEnergy(event.target.value);
+    });
+    this.querySelector(".target-soc")?.addEventListener("change", (event) => {
+      this.setTargetSoc(event.target.value);
+    });
+    const showPage = (page) => {
+      this._page = page;
+      this.requestRender();
+    };
+    this.querySelector(".history-toggle")?.addEventListener("click", () => showPage("history"));
+    this.querySelector(".history-back")?.addEventListener("click", () => showPage("main"));
+    this.querySelector(".planner-soc-value")?.addEventListener("input", (event) => {
+      this._plannerSocValue = event.target.value;
     });
     this.querySelector(".schedule-start-time")?.addEventListener("change", (event) => {
       this.setScheduleBoundary(this.config.entities.scheduleStartTime || this.config.entities.scheduleTime, event.target.value);
@@ -2890,6 +3265,9 @@ class AmperePointQ22Card extends HTMLElement {
         if (button.dataset.duration) values.duration_minutes = Number(button.dataset.duration);
         if (mode === "energy") {
           values.energy_kwh = Number(this.querySelector(".planner-energy-value")?.value || 0);
+        }
+        if (mode === "soc") {
+          values.soc_pct = Number(this.querySelector(".planner-soc-value")?.value || 80);
         }
         this.setPlannerOverride(mode, values);
       });
@@ -4016,6 +4394,114 @@ class AmperePointQ22Card extends HTMLElement {
         .version-status::before {
           content: "·";
           margin-right: 7px;
+        }
+        /* Extras: shown only when set up in the integration options. */
+        .car-battery b {
+          color: var(--ap-text);
+        }
+        .soc-hint {
+          display: flex;
+          gap: 10px;
+          align-items: flex-start;
+          margin-top: 12px;
+          color: var(--ap-muted);
+          font-size: 12px;
+        }
+        .soc-hint > span {
+          display: grid;
+          gap: 4px;
+        }
+        .soc-hint .car-battery {
+          color: var(--ap-text);
+          font-size: 13px;
+        }
+        .soc-hint .car-battery ha-icon {
+          display: none;
+        }
+        .house-phase.high .bar i {
+          background: linear-gradient(90deg, #ff8a5c, var(--ap-red));
+        }
+        .history-toggle, .history-back {
+          display: inline-flex;
+          align-items: center;
+          gap: 7px;
+          min-height: 34px;
+          padding: 0 12px;
+          font: inherit;
+          font-size: 13px;
+          font-weight: 760;
+          color: var(--ap-text);
+          background: var(--ap-panel-2);
+          border: 1px solid var(--ap-border);
+          border-radius: 10px;
+          cursor: pointer;
+        }
+        .history-toggle:hover, .history-back:hover,
+        .history-toggle:focus-visible, .history-back:focus-visible {
+          border-color: rgba(255,151,15,.45);
+          outline: none;
+        }
+        .history-page {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+          gap: 16px;
+          margin-top: 18px;
+        }
+        .history-page > * {
+          min-width: 0;
+        }
+        .history-table th, .history-table td {
+          white-space: nowrap;
+        }
+        .history-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          flex-wrap: wrap;
+        }
+        .history-month {
+          display: grid;
+          justify-items: end;
+          gap: 2px;
+        }
+        .history-month span {
+          color: var(--ap-muted);
+          font-size: 12px;
+        }
+        .history-month strong {
+          font-size: 30px;
+          font-weight: 860;
+        }
+        .history-month small {
+          margin-left: 6px;
+          color: var(--ap-muted);
+          font-size: 13px;
+          font-weight: 700;
+        }
+        .history-open-session {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 12px 14px;
+          border: 1px solid rgba(255,151,15,.25);
+          border-radius: 12px;
+          background: rgba(255,151,15,.08);
+          font-size: 13px;
+        }
+        .history-panel .panel-head {
+          margin-bottom: 10px;
+        }
+        .history-table td strong {
+          font-weight: 800;
+        }
+        .history-table td:first-child {
+          text-transform: capitalize;
+        }
+        .history-note, .history-empty {
+          margin: 10px 2px 0;
+          color: var(--ap-muted);
+          font-size: 12px;
         }
         @media (max-width: 1100px) {
           .dashboard, .content-grid, .power-card {

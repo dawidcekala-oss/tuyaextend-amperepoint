@@ -9,7 +9,7 @@ from .const import CONF_MODEL, CONF_PV_MODE, CONF_SOURCE_WORK_MODE, DOMAIN
 from .coordinator import AmperePointCoordinator
 from .entity import AmperePointEntity, AmperePointEntityDescription
 from .models import MODELS
-from .local_planner import AmperePointLocalPlanner, MODES
+from .local_planner import AmperePointLocalPlanner
 from .surplus import MODE_OFF, SURPLUS_MODES
 
 
@@ -121,7 +121,7 @@ class AmperePointChargingModeSelect(AmperePointEntity, SelectEntity):
     @property
     def options(self) -> list[str]:
         if isinstance(getattr(self.coordinator, "planner", None), AmperePointLocalPlanner):
-            return list(MODES)
+            return list(self.coordinator.planner.modes)
         source_entity = self.coordinator._config(CONF_SOURCE_WORK_MODE)
         if source_entity:
             state = self.hass.states.get(source_entity)

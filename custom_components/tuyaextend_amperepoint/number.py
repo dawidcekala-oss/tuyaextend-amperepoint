@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfElectricCurrent, UnitOfEnergy
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent, UnitOfEnergy
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -10,6 +10,7 @@ from .const import CONF_SOURCE_CURRENT_LIMIT, CONF_SOURCE_TARGET_ENERGY, DOMAIN
 from .coordinator import AmperePointCoordinator
 from .entity import AmperePointEntity, AmperePointEntityDescription
 from .local_planner import AmperePointLocalPlanner
+from .planner import MIN_TARGET_SOC
 
 
 CURRENT_LIMIT_DESCRIPTION = AmperePointEntityDescription(
@@ -22,6 +23,12 @@ TARGET_ENERGY_DESCRIPTION = AmperePointEntityDescription(
     key="target_energy",
     translation_key="target_energy",
     icon="mdi:battery-arrow-up",
+)
+
+TARGET_SOC_DESCRIPTION = AmperePointEntityDescription(
+    key="target_soc",
+    translation_key="target_soc",
+    icon="mdi:battery-charging-80",
 )
 
 
@@ -46,6 +53,11 @@ async def async_setup_entry(
         target_source and target_source.split(".", 1)[0] in {"number", "input_number"}
     ) or coordinator.can_write_dp("energy_charge") or isinstance(getattr(coordinator, "planner", None), AmperePointLocalPlanner):
         entities.append(AmperePointTargetEnergyNumber(coordinator))
+    if getattr(coordinator, "planner", None) is not None and getattr(
+        coordinator, "car_soc_configured", False
+    ):
+        # Only with a car battery entity in the extras.
+        entities.append(AmperePointTargetSocNumber(coordinator))
     async_add_entities(entities)
 
 
@@ -155,6 +167,32 @@ class AmperePointTargetEnergyNumber(AmperePointEntity, NumberEntity):
         else:
             await self.coordinator.async_set_target_energy(value)
         await self.coordinator.async_request_refresh()
+
+
+class AmperePointTargetSocNumber(AmperePointEntity, NumberEntity):
+    """Battery level to charge the car to, kept by the planner."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_native_min_value = float(MIN_TARGET_SOC)
+    _attr_native_max_value = 100.0
+    _attr_native_step = 1.0
+
+    def __init__(self, coordinator: AmperePointCoordinator) -> None:
+        super().__init__(coordinator, TARGET_SOC_DESCRIPTION)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.planner.async_add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        return self.coordinator.planner.target_soc_pct
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.coordinator.planner.async_set_target_soc(value)
 
 
 def _mapped_number_attribute(

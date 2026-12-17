@@ -148,6 +148,23 @@ The dashboard card gains a solar section showing production, available surplus,
 the decision in plain language and the share of the session actually covered by
 sun, plus a mode picker.
 
+## Extra features (0.6.7)
+
+Opt-in features for users who want more than the charger itself, all off by
+default and set under **Configure → Extra features**. Until something is set
+there, the panel looks as before.
+
+- **Charging history** - a separate **History** page with sessions (plug-in to
+  unplug) and monthly totals of energy and cost, recorded by Home Assistant.
+- **Charge to a battery level** - stops when the car integration reports the
+  target; works with any battery entity in Home Assistant.
+- **House phases** - L1-L3 load from the house meter, with a bar against the
+  main fuse.
+- **Wallbox circuit** - the circuit's draw from a separate meter, standby
+  included.
+
+[Details and limitations](amperepoint/docs/release-0.6.7.md).
+
 ## Dashboard previews
 
 ### Wallbox PRIME — native LAN controls and planner

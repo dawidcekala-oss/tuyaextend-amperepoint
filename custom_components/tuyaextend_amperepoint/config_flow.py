@@ -75,6 +75,7 @@ from .discovery import SourceCandidate, discover_sources
 from .models import DEFAULT_MODEL, MODELS
 from .profile_installer import PrimeProfileFlowMixin
 from .local_flow import NativeLocalFlowMixin, NativeLocalOptionsMixin
+from .extras_flow import ExtrasOptionsMixin
 from .local_source import LOCAL_SOURCE
 from .surplus import MODE_OFF, SURPLUS_MODES
 
@@ -352,7 +353,9 @@ class AmperePointConfigFlow(
         return AmperePointOptionsFlowHandler(config_entry)
 
 
-class AmperePointOptionsFlowHandler(NativeLocalOptionsMixin, PrimeProfileFlowMixin, config_entries.OptionsFlow):
+class AmperePointOptionsFlowHandler(
+    ExtrasOptionsMixin, NativeLocalOptionsMixin, PrimeProfileFlowMixin, config_entries.OptionsFlow
+):
     def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
         self._config_entry = config_entry
 
@@ -361,7 +364,8 @@ class AmperePointOptionsFlowHandler(NativeLocalOptionsMixin, PrimeProfileFlowMix
     ) -> config_entries.ConfigFlowResult:
         if self._config_entry.data.get("source_integration") == LOCAL_SOURCE:
             return await self.async_step_local_options()
-        return await self.async_step_settings(user_input)
+        # The extras sit in their own item so the main form stays unchanged.
+        return self.async_show_menu(step_id="init", menu_options=["settings", "extras"])
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

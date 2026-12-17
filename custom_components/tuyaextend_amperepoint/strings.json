@@ -164,7 +164,8 @@
       "init": {
         "title": "AmperePoint settings",
         "menu_options": {
-          "settings": "Model, entities and tariff"
+          "settings": "Model, entities and tariff",
+          "extras": "Extra features"
         }
       },
       "settings": {
@@ -252,7 +253,8 @@
         "title": "AmperePoint Local settings",
         "menu_options": {
           "local_connection": "Connection to the charger",
-          "local_tariff": "Energy tariff and currency"
+          "local_tariff": "Energy tariff and currency",
+          "extras": "Extra features"
         }
       },
       "local_tariff": {
@@ -262,6 +264,28 @@
           "tariff_value": "Energy tariff",
           "currency": "Currency",
           "tariff_entity": "Dynamic tariff entity"
+        }
+      },
+      "extras": {
+        "title": "Extra features",
+        "description": "Everything here is optional. An empty or switched-off field means the feature appears neither in the dashboard nor as an entity. Pick the entities from other Home Assistant integrations, such as your car's or an energy meter. Saving does not contact the charger.",
+        "data": {
+          "extra_car_soc": "Car battery level (%)",
+          "extra_house_l1": "House load – phase L1",
+          "extra_house_l2": "House load – phase L2",
+          "extra_house_l3": "House load – phase L3",
+          "extra_main_fuse_a": "Main fuse (A)",
+          "extra_circuit_power": "Wallbox circuit power from a separate meter",
+          "extra_history": "Charging session history"
+        },
+        "data_description": {
+          "extra_car_soc": "An entity from your car's integration reporting the charge in percent. The dashboard shows the battery level, and charging to a battery level becomes available.",
+          "extra_house_l1": "Current (A) or power (W, kW) of the phase from the house meter. The dashboard shows the house phases next to the charger's readings.",
+          "extra_house_l2": "Current (A) or power (W, kW) of the phase from the house meter.",
+          "extra_house_l3": "Current (A) or power (W, kW) of the phase from the house meter.",
+          "extra_main_fuse_a": "Optional: the main fuse rating, so the house phases are shown as a bar against it.",
+          "extra_circuit_power": "A meter on the circuit that supplies the wallbox, for example a Shelly. It also shows what the charger draws while not charging, which the charger's own measurement does not show.",
+          "extra_history": "Records the sessions Home Assistant sees: start, end, energy and cost, with monthly sums. The dashboard opens it with the History button."
         }
       }
     },
@@ -279,7 +303,8 @@
     "abort": {
       "prime_profile_installed": "The Prime profile is installed. Restart Home Assistant. Then add the charger in Tuya Local using its device ID, IP, local key and protocol 3.5; select the Wallbox PRIME profile matching the device data (older profile names may differ). If the charger has a wrong profile, preserve its connection details and add its Tuya Local entry again. In AmperePoint, choose automatic setup for the detected charger. Run this installer again if a Tuya Local update removes the profile.",
       "local_updated": "Connection settings tested and saved.",
-      "local_tariff_updated": "Tariff saved."
+      "local_tariff_updated": "Tariff saved.",
+      "extras_updated": "Extra features saved."
     }
   },
   "entity": {
@@ -373,6 +398,9 @@
       },
       "daily_pv_energy": {
         "name": "Daily solar energy"
+      },
+      "charging_history": {
+        "name": "Charging history"
       }
     },
     "binary_sensor": {
@@ -389,6 +417,9 @@
       },
       "target_energy": {
         "name": "Target energy"
+      },
+      "target_soc": {
+        "name": "Target battery level"
       }
     },
     "select": {

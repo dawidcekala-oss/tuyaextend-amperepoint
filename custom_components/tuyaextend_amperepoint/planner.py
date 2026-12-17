@@ -44,6 +44,12 @@ MAX_COMMAND_RESENDS = 3
 LIFETIME_ENERGY_METERS = frozenset({"total_energy_kwh"})
 # Three phases at 230 V: the most energy per hour a current limit allows.
 KW_PER_AMPERE_THREE_PHASE = 3 * 230 / 1000
+# Charging to a battery level follows the car's own integration. When that
+# reading drops out, charging continues this long after the last valid value
+# and then waits until the reading returns.
+SOC_READING_GRACE = timedelta(minutes=30)
+DEFAULT_TARGET_SOC = 80.0
+MIN_TARGET_SOC = 10
 
 
 class AmperePointPlanner:
@@ -58,6 +64,9 @@ class AmperePointPlanner:
     # Energy counted for each active window occurrence that has an energy
     # limit, keyed by occurrence. None until the first one is tracked.
     window_energy: dict[str, dict[str, Any]] | None = None
+    # Battery level to charge to, in percent; used once a car battery entity
+    # is set in the extras.
+    target_soc_pct: float = DEFAULT_TARGET_SOC
 
     def __init__(
         self,
@@ -104,6 +113,12 @@ class AmperePointPlanner:
             "windows": windows,
         }
         self.override = stored.get("override")
+        try:
+            self.target_soc_pct = self._soc_target(
+                stored.get("target_soc_pct", DEFAULT_TARGET_SOC)
+            )
+        except (TypeError, ValueError, PlannerConfigError):
+            self.target_soc_pct = DEFAULT_TARGET_SOC
         self.managed_charging = bool(stored.get("managed_charging", False))
         episode = stored.get("current_episode")
         self.current_episode = episode if isinstance(episode, str) else None
@@ -202,6 +217,7 @@ class AmperePointPlanner:
         duration_minutes: int | None = None,
         energy_kwh: float | None = None,
         current_a: float | None = None,
+        soc_pct: float | None = None,
     ) -> None:
         now = dt_util.now()
         if mode == "clear":
@@ -236,6 +252,25 @@ class AmperePointPlanner:
                 "mode": "pause",
                 "until": next_start.isoformat() if next_start else None,
             }
+        elif mode == "soc":
+            if not self._car_soc_configured():
+                raise PlannerConfigError("No car battery entity is configured")
+            target = self._soc_target(
+                self.target_soc_pct if soc_pct is None else soc_pct
+            )
+            soc = self._car_soc()
+            if soc is None:
+                raise PlannerConfigError("The car battery level is not available")
+            self.target_soc_pct = target
+            self.override = {
+                "mode": "soc",
+                "started_at": now.isoformat(),
+                "target_soc": target,
+                "start_soc": soc,
+                "last_soc": soc,
+                "last_soc_at": now.isoformat(),
+                "current_a": self._validated_override_current(current_a),
+            }
         else:
             raise PlannerConfigError(f"Unsupported override: {mode}")
 
@@ -254,6 +289,85 @@ class AmperePointPlanner:
             float(self.coordinator.model_limits.min_current_a),
             min(float(self.coordinator.model_limits.max_current_a), current),
         )
+
+    @staticmethod
+    def _soc_target(value: Any) -> float:
+        target = float(value)
+        if (
+            not math.isfinite(target)
+            or not MIN_TARGET_SOC <= target <= 100
+            or target != int(target)
+        ):
+            raise PlannerConfigError(
+                f"Battery target must be a whole number of percent, {MIN_TARGET_SOC}..100"
+            )
+        return target
+
+    def _car_soc_configured(self) -> bool:
+        return bool(getattr(self.coordinator, "car_soc_configured", False))
+
+    def _car_soc(self) -> float | None:
+        """The car battery level from the extras, when it is readable."""
+        value = self.coordinator.data.get("car_soc_pct")
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            return None
+        return float(value)
+
+    async def async_set_target_soc(self, value: Any) -> None:
+        async with self._lock:
+            pass  # Finish any in-flight evaluation before changing the goal.
+        self.target_soc_pct = self._soc_target(value)
+        if self.override and self.override.get("mode") == "soc":
+            # A new goal keeps the running session and its progress.
+            self.override["target_soc"] = self.target_soc_pct
+        await self._async_save()
+        self._notify()
+        await self.async_evaluate("soc_target")
+
+    async def _async_follow_soc(self, now: datetime) -> dict[str, Any] | None:
+        """Update a battery-level override; return a decision while it runs."""
+        override = self.override
+        if not self._car_soc_configured():
+            # The battery entity was removed from the extras: the goal can no
+            # longer be followed, and what the planner started is stopped.
+            self.override = None
+            await self._async_save()
+            return None
+        soc = self._car_soc()
+        if soc is not None:
+            changed = override.get("last_soc") != soc
+            override["last_soc"] = soc
+            override["last_soc_at"] = now.isoformat()
+            if soc >= float(override.get("target_soc", 100)):
+                next_start = next_window_start(self.config["windows"], now)
+                self.override = {
+                    "mode": "pause",
+                    "until": next_start.isoformat() if next_start else None,
+                    "reason": "soc_target_reached",
+                    "target_soc": override.get("target_soc"),
+                    "soc": soc,
+                }
+                await self._async_save()
+                return None
+            if changed:
+                await self._async_save()
+            return {
+                "charging": True,
+                "current_a": override.get("current_a", 16),
+                "state": "override_charging",
+            }
+        last_at = _as_datetime(override.get("last_soc_at"))
+        if last_at is not None and timedelta(0) <= now - last_at <= SOC_READING_GRACE:
+            return {
+                "charging": True,
+                "current_a": override.get("current_a", 16),
+                "state": "override_charging",
+            }
+        # Without a reading the goal cannot be checked: wait, and continue as
+        # soon as the car reports a level below the goal again.
+        return {"charging": False, "state": "soc_no_data"}
 
     def _energy_meter(self) -> tuple[str, float | None]:
         for key in ("total_energy_kwh", "session_energy_kwh"):
@@ -616,7 +730,7 @@ class AmperePointPlanner:
         """Keep a running override in line with a current set from outside."""
         if (
             self.override
-            and self.override.get("mode") in {"charge", "energy"}
+            and self.override.get("mode") in {"charge", "energy", "soc"}
             and not _same_current(self.override.get("current_a"), current)
         ):
             self.override["current_a"] = current
@@ -631,6 +745,10 @@ class AmperePointPlanner:
                 self.override = None
             elif mode == "pause" and until and now >= until:
                 self.override = None
+            elif mode == "soc":
+                decision = await self._async_follow_soc(now)
+                if decision is not None:
+                    return decision
             elif mode == "energy":
                 meter_key = str(self.override.get("meter_key", ""))
                 current = self.coordinator.data.get(meter_key)
@@ -783,6 +901,10 @@ class AmperePointPlanner:
             "last_confirmation": self.last_confirmation,
             "retry_after": self.retry_after.isoformat() if self.retry_after else None,
             "managed_charging": self.managed_charging,
+            "car_soc_configured": self._car_soc_configured(),
+            "car_soc_pct": self._car_soc(),
+            "car_soc_updated_at": self.coordinator.data.get("car_soc_updated_at"),
+            "target_soc_pct": self.target_soc_pct,
         }
 
     def _effective_next_action(
@@ -804,6 +926,13 @@ class AmperePointPlanner:
                     "action": "energy_target",
                     "target_kwh": self.override.get("target_kwh"),
                     "delivered_kwh": self.override.get("delivered_kwh", 0),
+                }
+            if mode == "soc":
+                return {
+                    "source": "override",
+                    "action": "soc_target",
+                    "target_soc": self.override.get("target_soc"),
+                    "soc": self.override.get("last_soc"),
                 }
             if mode == "pause":
                 return {
@@ -846,6 +975,7 @@ class AmperePointPlanner:
                 "managed_charging": self.managed_charging,
                 "current_episode": self.current_episode,
                 "window_energy": self.window_energy or {},
+                "target_soc_pct": self.target_soc_pct,
                 **self._storage_extra(),
             }
         )

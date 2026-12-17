@@ -4,7 +4,8 @@ Home Assistant loads the integration from custom_components, with the frontend
 and Lovelace, starting from a stored config entry - the same path as a real
 installation. The entry has no source entities yet, the state in which HA 2025.3
 failed on a panel argument it did not know. No charger connection.
-The planner service is checked as well, with an energy limit per interval.
+The planner service is checked as well, with an energy limit per interval,
+and the extra features: their options item, entities and battery goal.
 Example: mount the repo at /work read-only and run python /work/tests/ha_setup_smoke.py.
 """
 from __future__ import annotations
@@ -127,6 +128,91 @@ async def check_planner_energy_limit(hass: HomeAssistant, entry) -> None:
     assert hass.states.get(planner).attributes["window_energy"] is None
 
 
+async def configure_extras(hass: HomeAssistant, values: dict) -> dict:
+    result = await hass.config_entries.options.async_init(ENTRY_ID)
+    assert result["type"] == "menu", result
+    assert result["menu_options"] == ["settings", "extras"], result
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "extras"}
+    )
+    assert result["type"] == "form" and result["step_id"] == "extras", result
+    result = await hass.config_entries.options.async_configure(result["flow_id"], values)
+    await hass.async_block_till_done()
+    return result
+
+
+async def check_extras(hass: HomeAssistant, entry) -> None:
+    """The extras add nothing until set in their own options item.
+
+    Then the history sensor and the battery target appear, the card gets the
+    chosen entities, and a battery goal starts through the service. Switched
+    off, they leave no unavailable entities behind.
+    """
+    registry = er.async_get(hass)
+
+    def entity(platform: str, key: str) -> str | None:
+        return registry.async_get_entity_id(platform, DOMAIN, f"{ENTRY_ID}_{key}")
+
+    assert entity("sensor", "charging_history") is None
+    assert entity("number", "target_soc") is None
+    hass.states.async_set("sensor.car_battery", "55", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.house_l1", "2300", {"unit_of_measurement": "W"})
+
+    result = await configure_extras(hass, {
+        "extra_car_soc": "sensor.car_battery", "extra_house_l1": "sensor.house_l1",
+        "extra_main_fuse_a": 25, "extra_history": True,
+    })
+    assert result["type"] == "abort" and result["reason"] == "extras_updated", result
+    assert entry.state is ConfigEntryState.LOADED, entry.state
+    assert entry.data["extra_car_soc"] == "sensor.car_battery", entry.data
+    assert not any(key.startswith("extra_") for key in entry.options), entry.options
+    history, target = entity("sensor", "charging_history"), entity("number", "target_soc")
+    assert history and target, (history, target)
+    attributes = dict(hass.states.get(history).attributes)
+    json_dumps(attributes)
+    assert attributes["sessions"] == [] and attributes["months"] == [], attributes
+    extras = hass.states.get(entity("sensor", "raw_dp")).attributes["extras"]
+    assert extras["car_soc"] == "sensor.car_battery", extras
+    assert extras["house_phases"] == ["sensor.house_l1", None, None], extras
+    assert extras["main_fuse_a"] == 25 and extras["history"] is True, extras
+    planner = entity("sensor", "planner")
+    assert hass.states.get(planner).attributes["car_soc_pct"] == 55.0
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": target, "value": 75}, blocking=True
+    )
+    assert hass.states.get(planner).attributes["target_soc_pct"] == 75
+
+    # No charger here: the start command fails inside the planner, but the
+    # goal is recorded as it would be with a real wallbox.
+    await hass.services.async_call(
+        DOMAIN, "set_planner_override",
+        {"config_entry_id": ENTRY_ID, "mode": "soc", "soc_pct": 80}, blocking=True,
+    )
+    await hass.async_block_till_done()
+    override = hass.states.get(planner).attributes["override"]
+    assert override["mode"] == "soc" and override["target_soc"] == 80, override
+    await hass.services.async_call(
+        DOMAIN, "set_planner_override",
+        {"config_entry_id": ENTRY_ID, "mode": "clear"}, blocking=True,
+    )
+
+    result = await configure_extras(hass, {"extra_history": False})
+    assert result["reason"] == "extras_updated", result
+    assert entry.state is ConfigEntryState.LOADED, entry.state
+    assert entity("sensor", "charging_history") is None
+    assert entity("number", "target_soc") is None
+    assert not any(key.startswith("extra_") for key in entry.data), entry.data
+    try:
+        await hass.services.async_call(
+            DOMAIN, "set_planner_override",
+            {"config_entry_id": ENTRY_ID, "mode": "soc", "soc_pct": 80}, blocking=True,
+        )
+    except HomeAssistantError as err:
+        assert "battery" in str(err), err
+    else:
+        raise AssertionError("a battery goal started without a battery entity")
+
+
 async def main():
     logging.basicConfig(level=logging.ERROR)
     errors = ErrorLog()
@@ -185,6 +271,10 @@ async def main():
             await check_planner_energy_limit(hass, entry)
             assert not errors.messages, errors.messages
             print("Planner energy limit OK", flush=True)
+
+            await check_extras(hass, entry)
+            assert not errors.messages, errors.messages
+            print("Extra features OK", flush=True)
             print(f"Setup smoke passed on HA {__version__}", flush=True)
         finally:
             await hass.async_stop()

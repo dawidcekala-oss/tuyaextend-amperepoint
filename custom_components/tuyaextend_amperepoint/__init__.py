@@ -104,6 +104,7 @@ def _async_register_planner_services(hass: HomeAssistant) -> None:
                 duration_minutes=call.data.get("duration_minutes"),
                 energy_kwh=call.data.get("energy_kwh"),
                 current_a=call.data.get("current_a"),
+                soc_pct=call.data.get("soc_pct"),
             )
         except (PlannerConfigError, TypeError, ValueError) as err:
             raise HomeAssistantError(str(err)) from err

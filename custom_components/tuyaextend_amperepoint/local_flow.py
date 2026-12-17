@@ -194,7 +194,7 @@ class NativeLocalFlowMixin:
 class NativeLocalOptionsMixin:
     async def async_step_local_options(self, user_input=None):
         return self.async_show_menu(step_id="local_options",
-                                    menu_options=["local_connection", "local_tariff"])
+                                    menu_options=["local_connection", "local_tariff", "extras"])
 
     async def async_step_local_tariff(self, user_input=None):
         entry = self._config_entry

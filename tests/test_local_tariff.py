@@ -43,10 +43,10 @@ class Options(flow_module.NativeLocalOptionsMixin):
 
 
 class TariffOptionsTests(unittest.IsolatedAsyncioTestCase):
-    async def test_menu_offers_connection_and_tariff(self):
+    async def test_menu_offers_connection_tariff_and_extras(self):
         result = await Options(LAN_DATA).async_step_local_options()
         self.assertEqual(result["step_id"], "local_options")
-        self.assertEqual(result["menu_options"], ["local_connection", "local_tariff"])
+        self.assertEqual(result["menu_options"], ["local_connection", "local_tariff", "extras"])
 
     async def test_form_starts_from_the_defaults_the_cost_uses(self):
         with patch.object(flow_module, "selector", SELECTOR):
@@ -90,7 +90,7 @@ class TariffOptionsTests(unittest.IsolatedAsyncioTestCase):
             translations = json.loads((COMPONENT / path).read_text(encoding="utf-8"))
             steps = translations["options"]["step"]
             self.assertEqual(set(steps["local_options"]["menu_options"]),
-                             {"local_connection", "local_tariff"})
+                             {"local_connection", "local_tariff", "extras"})
             self.assertEqual(set(steps["local_tariff"]["data"]),
                              {const.CONF_TARIFF_VALUE, const.CONF_CURRENCY, const.CONF_TARIFF_ENTITY})
             self.assertIn("local_tariff_updated", translations["options"]["abort"])

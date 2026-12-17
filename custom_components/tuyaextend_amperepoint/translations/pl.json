@@ -164,7 +164,8 @@
       "init": {
         "title": "Ustawienia AmperePoint",
         "menu_options": {
-          "settings": "Model, encje i taryfa"
+          "settings": "Model, encje i taryfa",
+          "extras": "Funkcje dodatkowe"
         }
       },
       "settings": {
@@ -252,7 +253,8 @@
         "title": "Ustawienia AmperePoint Local",
         "menu_options": {
           "local_connection": "Połączenie z ładowarką",
-          "local_tariff": "Stawka energii i waluta"
+          "local_tariff": "Stawka energii i waluta",
+          "extras": "Funkcje dodatkowe"
         }
       },
       "local_tariff": {
@@ -262,6 +264,28 @@
           "tariff_value": "Stawka energii",
           "currency": "Waluta",
           "tariff_entity": "Encja dynamicznej stawki"
+        }
+      },
+      "extras": {
+        "title": "Funkcje dodatkowe",
+        "description": "Wszystko tutaj jest opcjonalne. Puste lub wyłączone pole oznacza, że funkcji nie ma ani w panelu, ani w encjach. Encje wybierasz z innych integracji Home Assistant, np. integracji samochodu albo licznika energii. Zapis nie łączy się z ładowarką.",
+        "data": {
+          "extra_car_soc": "Poziom baterii samochodu (%)",
+          "extra_house_l1": "Obciążenie domu – faza L1",
+          "extra_house_l2": "Obciążenie domu – faza L2",
+          "extra_house_l3": "Obciążenie domu – faza L3",
+          "extra_main_fuse_a": "Zabezpieczenie przedlicznikowe (A)",
+          "extra_circuit_power": "Moc obwodu wallboxa z osobnego licznika",
+          "extra_history": "Historia sesji ładowania"
+        },
+        "data_description": {
+          "extra_car_soc": "Encja z integracji samochodu podająca naładowanie w procentach. Panel pokaże poziom baterii i pojawi się ładowanie do zadanego procentu.",
+          "extra_house_l1": "Prąd (A) lub moc (W, kW) fazy z licznika domu. Panel pokaże fazy domu obok pomiarów ładowarki.",
+          "extra_house_l2": "Prąd (A) lub moc (W, kW) fazy z licznika domu.",
+          "extra_house_l3": "Prąd (A) lub moc (W, kW) fazy z licznika domu.",
+          "extra_main_fuse_a": "Opcjonalnie: wartość zabezpieczenia, żeby fazy domu były pokazane jako pasek względem niej.",
+          "extra_circuit_power": "Licznik na obwodzie zasilającym wallbox, np. Shelly. Pokazuje też pobór ładowarki, gdy nie ładuje, którego jej własny pomiar nie pokazuje.",
+          "extra_history": "Zapisuje sesje widziane przez Home Assistant: start, koniec, energię i koszt, z sumami miesięcznymi. W panelu otwiera się przyciskiem Historia."
         }
       }
     },
@@ -279,7 +303,8 @@
     "abort": {
       "prime_profile_installed": "Profil Prime jest zainstalowany. Uruchom ponownie Home Assistant. Następnie dodaj ładowarkę przez Tuya Local, podając jej ID, adres IP, local key i protokół 3.5; wybierz profil Wallbox PRIME pasujący do danych urządzenia (nazwa starszego profilu może się różnić). Jeżeli ładowarka ma błędny profil, zachowaj dane połączenia i dodaj jej wpis Tuya Local ponownie. W AmperePoint wybierz automatyczną konfigurację wykrytej ładowarki. Po aktualizacji Tuya Local użyj tego instalatora ponownie, jeśli profil zniknie.",
       "local_updated": "Dane połączenia zostały sprawdzone i zapisane.",
-      "local_tariff_updated": "Stawka zapisana."
+      "local_tariff_updated": "Stawka zapisana.",
+      "extras_updated": "Funkcje dodatkowe zapisane."
     }
   },
   "entity": {
@@ -373,6 +398,9 @@
       },
       "daily_pv_energy": {
         "name": "Dzienna energia słoneczna"
+      },
+      "charging_history": {
+        "name": "Historia ładowania"
       }
     },
     "binary_sensor": {
@@ -389,6 +417,9 @@
       },
       "target_energy": {
         "name": "Energia docelowa"
+      },
+      "target_soc": {
+        "name": "Docelowy poziom baterii"
       }
     },
     "select": {

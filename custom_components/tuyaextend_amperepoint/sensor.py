@@ -23,6 +23,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.entity import EntityCategory
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_SOURCE_RAW_DP, DOMAIN
 from .coordinator import AmperePointCoordinator
@@ -302,6 +303,9 @@ async def async_setup_entry(
     ]
     if planner := getattr(coordinator, "planner", None):
         entities.append(AmperePointPlannerSensor(coordinator, planner))
+    if getattr(coordinator, "history", None) is not None:
+        # Only while the session history is switched on in the extras.
+        entities.append(AmperePointHistorySensor(coordinator))
     async_add_entities(entities)
 
 
@@ -378,6 +382,9 @@ class AmperePointSensor(AmperePointEntity, SensorEntity):
             "local_command_error": self.coordinator.data.get("local_command_error"),
             "source_type": self.coordinator.data.get("source_type"),
             "source_online": self.coordinator.data.get("source_online"),
+            # Extra features switched on in the options; the dashboard shows
+            # only these.
+            "extras": self.coordinator.data.get("extras"),
             "raw_dp": raw_dp,
             "dp_metadata": metadata,
         }
@@ -439,3 +446,39 @@ class AmperePointPlannerSensor(AmperePointEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return self.planner.snapshot()
+
+
+HISTORY_DESCRIPTION = AmperePointSensorDescription(
+    key="charging_history",
+    translation_key="charging_history",
+    icon="mdi:history",
+    native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+    device_class=SensorDeviceClass.ENERGY,
+    suggested_display_precision=1,
+    value_fn=lambda data: data.get("history_month_kwh"),
+)
+
+
+class AmperePointHistorySensor(AmperePointEntity, SensorEntity):
+    """Energy charged this month; the sessions and months are attributes.
+
+    Like the session energies it has no statistics state class: only the
+    charging-energy meter may feed HA Energy, where a second one would count
+    twice. The lists are not written to the recorder.
+    """
+
+    _unrecorded_attributes = frozenset(
+        {"sessions", "months", "open_session", "stored_sessions", "recording_since"}
+    )
+
+    def __init__(self, coordinator: AmperePointCoordinator) -> None:
+        super().__init__(coordinator, HISTORY_DESCRIPTION)
+        self._attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
+
+    @property
+    def native_value(self) -> Any:
+        return self.coordinator.data.get("history_month_kwh")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.coordinator.history.snapshot(dt_util.now())
